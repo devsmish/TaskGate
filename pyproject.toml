@@ -47,3 +47,6 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 testpaths = ["app/tests"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
