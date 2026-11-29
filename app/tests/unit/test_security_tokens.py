@@ -1,6 +1,6 @@
-import jwt
 import pytest
 
+import jwt
 from app.core.security import create_access_token, create_refresh_token, decode_token
 
 
