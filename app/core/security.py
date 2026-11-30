@@ -2,8 +2,8 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import bcrypt
-
 import jwt
+
 from app.core.config import get_settings
 
 settings = get_settings()
