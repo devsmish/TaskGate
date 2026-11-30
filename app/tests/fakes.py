@@ -36,6 +36,9 @@ class FakeUserRepository:
     async def get_by_email(self, email: str) -> FakeUser | None:
         return self.users.get(email)
 
+    async def get_by_id(self, user_id: uuid.UUID) -> FakeUser | None:
+        return next((u for u in self.users.values() if u.id == user_id), None)
+
     async def create(
         self,
         *,
