@@ -59,3 +59,22 @@ class FakeUserRepository:
         )
         self.users[email] = user
         return user
+
+
+class FakeRedis:
+    """In-memory stand-in for redis.asyncio.Redis. Implements only the
+    `set` call (with `ex` / `nx`) that the app uses."""
+
+    def __init__(self) -> None:
+        self.store: dict[str, str] = {}
+        self.expirations: dict[str, int] = {}
+
+    async def set(
+        self, key: str, value: str, ex: int | None = None, nx: bool = False
+    ) -> bool | None:
+        if nx and key in self.store:
+            return None  # like real Redis: SET NX on an existing key returns nil
+        self.store[key] = value
+        if ex is not None:
+            self.expirations[key] = ex
+        return True

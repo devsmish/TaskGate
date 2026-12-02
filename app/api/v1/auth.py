@@ -1,22 +1,31 @@
 from fastapi import APIRouter, Depends, HTTPException, status
+from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import create_access_token, create_refresh_token
+from app.db.redis import get_redis
 from app.db.session import get_db
 from app.repositories.user_repository import UserRepository
-from app.schemas.auth import LoginRequest, TokenPair
+from app.schemas.auth import LoginRequest, RefreshRequest, TokenPair
 from app.schemas.user import UserCreate, UserRead
 from app.services.auth_service import (
     AuthService,
     EmailAlreadyRegisteredError,
     InvalidCredentialsError,
 )
+from app.services.token_service import InvalidRefreshTokenError, TokenService
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def get_auth_service(db: AsyncSession = Depends(get_db)) -> AuthService:
     return AuthService(UserRepository(db))
+
+def get_token_service(
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> TokenService:
+    return TokenService(UserRepository(db), redis)
 
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
@@ -59,3 +68,19 @@ async def login(
         access_token=create_access_token(subject=str(user.id)),
         refresh_token=create_refresh_token(subject=str(user.id)),
     )
+
+
+@router.post("/refresh", response_model=TokenPair)
+async def refresh(
+    payload: RefreshRequest,
+    service: TokenService = Depends(get_token_service),
+) -> TokenPair:
+    try:
+        access_token, refresh_token = await service.refresh(payload.refresh_token)
+    except InvalidRefreshTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid refresh token",
+        ) from exc
+
+    return TokenPair(access_token=access_token, refresh_token=refresh_token)
