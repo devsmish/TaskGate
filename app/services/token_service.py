@@ -12,6 +12,23 @@ class InvalidRefreshTokenError(Exception):
     """The refresh token is invalid, expired, of the wrong type, or already used."""
 
 
+class TokenOwnerMismatchError(Exception):
+    """The refresh token is valid but was issued to a different user."""
+
+
+def _decode_refresh_token(token: str) -> dict:
+    """Decode and validate a refresh token. Shared by refresh and logout."""
+    try:
+        payload = decode_token(token)
+    except jwt.InvalidTokenError as exc:  # bad signature, expired, malformed
+        raise InvalidRefreshTokenError() from exc
+
+    if payload.get("type") != "refresh" or "jti" not in payload:
+        raise InvalidRefreshTokenError()
+
+    return payload
+
+
 class TokenService:
     def __init__(self, repository: UserRepository, redis: Redis) -> None:
         self.repository = repository
@@ -29,13 +46,7 @@ class TokenService:
         return bool(await self.redis.set(key, "1", ex=ttl_seconds, nx=True))
 
     async def refresh(self, refresh_token: str) -> tuple[str, str]:
-        try:
-            payload = decode_token(refresh_token)
-        except jwt.InvalidTokenError as exc:  # bad signature, expired, malformed
-            raise InvalidRefreshTokenError() from exc
-
-        if payload.get("type") != "refresh" or "jti" not in payload:
-            raise InvalidRefreshTokenError()
+        payload = _decode_refresh_token(refresh_token)
 
         try:
             user_id = UUID(payload.get("sub", ""))
@@ -55,3 +66,11 @@ class TokenService:
             create_access_token(subject=str(user.id)),
             create_refresh_token(subject=str(user.id)),
         )
+
+    async def logout(self, refresh_token: str, *, user_id: UUID) -> None:
+        payload = _decode_refresh_token(refresh_token)
+        if payload.get("sub") != str(user_id):
+            raise TokenOwnerMismatchError()
+        # Idempotent: if the token is already blacklisted (logged out twice, or
+        # already rotated by /refresh) there is nothing left to do.
+        await self._blacklist(payload)
