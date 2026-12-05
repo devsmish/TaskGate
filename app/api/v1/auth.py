@@ -2,9 +2,11 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from redis.asyncio import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.deps import get_current_user
 from app.core.security import create_access_token, create_refresh_token
 from app.db.redis import get_redis
 from app.db.session import get_db
+from app.models.user import User
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import LoginRequest, RefreshRequest, TokenPair
 from app.schemas.user import UserCreate, UserRead
@@ -13,7 +15,11 @@ from app.services.auth_service import (
     EmailAlreadyRegisteredError,
     InvalidCredentialsError,
 )
-from app.services.token_service import InvalidRefreshTokenError, TokenService
+from app.services.token_service import (
+    InvalidRefreshTokenError,
+    TokenOwnerMismatchError,
+    TokenService,
+)
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -84,3 +90,37 @@ async def refresh(
         ) from exc
 
     return TokenPair(access_token=access_token, refresh_token=refresh_token)
+
+
+@router.post(
+    "/logout",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={
+        status.HTTP_400_BAD_REQUEST: {
+            "description": "Refresh token in the body is invalid, expired or of the wrong type",
+        },
+        status.HTTP_401_UNAUTHORIZED: {
+            "description": "Missing, invalid or expired access token",
+        },
+        status.HTTP_403_FORBIDDEN: {
+            "description": "Refresh token belongs to another user",
+        },
+    },
+)
+async def logout(
+    payload: RefreshRequest,
+    current_user: User = Depends(get_current_user),
+    service: TokenService = Depends(get_token_service),
+) -> None:
+    try:
+        await service.logout(payload.refresh_token, user_id=current_user.id)
+    except InvalidRefreshTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid refresh token",
+        ) from exc
+    except TokenOwnerMismatchError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Refresh token belongs to another user",
+        ) from exc
