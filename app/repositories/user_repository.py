@@ -19,6 +19,13 @@ class UserRepository:
         result = await self.session.execute(select(User).where(User.id == user_id))
         return result.scalar_one_or_none()
 
+    async def update(self, user: User, **fields: object) -> User:
+        for key, value in fields.items():
+            setattr(user, key, value)
+        await self.session.commit()
+        await self.session.refresh(user)
+        return user
+
     async def create(
         self,
         *,
