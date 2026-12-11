@@ -39,6 +39,11 @@ class FakeUserRepository:
     async def get_by_id(self, user_id: uuid.UUID) -> FakeUser | None:
         return next((u for u in self.users.values() if u.id == user_id), None)
 
+    async def update(self, user: FakeUser, **fields: object) -> FakeUser:
+        for key, value in fields.items():
+            setattr(user, key, value)
+        return user
+
     async def create(
         self,
         *,
